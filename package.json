@@ -46,7 +46,7 @@
     "@iobroker/eslint-config": "^2.2.0",
     "@iobroker/testing": "^6.3.4",
     "@types/node": "^22.20.1",
-    "rimraf": "^5.0.9",
+    "rimraf": "^6.1.4",
     "source-map-support": "^0.5.21",
     "ts-node": "^10.9.2",
     "typescript": "~5.9.3"
