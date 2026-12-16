@@ -2,6 +2,9 @@
 
 # ioBroker.meteonomiqs: Anleitung
 
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub%20Sponsors-Schimi1983-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Schimi1983)
+[![PayPal](https://img.shields.io/badge/PayPal-Spenden-00457C?logo=paypal&logoColor=white)](https://paypal.me/Schimi1983)
+
 Die Wettervorhersage von **wetter.com** in deinem ioBroker: bis zu 14 Tage, Stunde für Stunde, mit Wetterwarnungen, Sonnenauf- und -untergang. Du brauchst nur einen kostenlosen Schlüssel von wetter.com (Meteonomiqs).
 
 English version: [README.md](../../README.md)
@@ -132,7 +135,7 @@ Technische Details (alle Datenpunkte, wie das Monatslimit arbeitet) stehen in de
 
 ---
 
-## Unterstützen
+## Unterstützung
 
 Der Adapter ist kostenlos und bleibt es. Wenn er dir nützt und du Danke sagen möchtest, kannst du die Entwicklung unterstützen:
 
