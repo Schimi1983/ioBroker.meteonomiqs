@@ -16,7 +16,7 @@
  * proves that nothing changed, not that anything is right.
  */
 
-import { expect } from 'chai';
+import assert from 'node:assert/strict';
 import { ASTRO_FIELDS, CURRENT_EXTRA, DAY_FIELDS, HOUR_FIELDS, LEGACY_SPACE_FIELDS, roleFor, SPACE_FIELDS, SPACE_SEGMENTS } from './fields';
 import { coerceValue } from './helpers';
 import type { ApiAstronomy, ApiHourlyItem, ApiSpaceItem, ApiSummaryItem, FieldDef, RenderContext } from './types';
@@ -298,28 +298,28 @@ describe('fields — structure', () => {
         describe(name, () => {
             it('has unique ids in snake_case', () => {
                 const ids = table.map((f) => f.id);
-                expect(new Set(ids).size).to.equal(ids.length, 'duplicate id');
+                assert.equal(new Set(ids).size, ids.length, 'duplicate id');
                 for (const id of ids) {
-                    expect(id).to.match(/^[a-z][a-z0-9_]*$/, `${id} is not snake_case`);
+                    assert.match(id, /^[a-z][a-z0-9_]*$/, `${id} is not snake_case`);
                 }
             });
 
             it('labels both languages', () => {
                 for (const f of table) {
-                    expect(f.name, `${f.id}.name`).to.be.a('string').and.not.equal('');
-                    expect(f.nameDe, `${f.id}.nameDe`).to.be.a('string').and.not.equal('');
+                    assert.ok(typeof f.name === 'string' && f.name !== '', `${f.id}.name`);
+                    assert.ok(typeof f.nameDe === 'string' && f.nameDe !== '', `${f.id}.nameDe`);
                 }
             });
 
             it('uses roles from the ioBroker catalogue', () => {
                 for (const f of table) {
-                    expect(KNOWN_ROLES.has(f.role), `${f.id} uses unknown role "${f.role}"`).to.equal(true);
+                    assert.equal(KNOWN_ROLES.has(f.role), true, `${f.id} uses unknown role "${f.role}"`);
                 }
             });
 
             it('uses the forecast suffix only where the catalogue defines it', () => {
                 for (const f of table.filter((x) => x.forecast)) {
-                    expect(FORECAST_ROLES.has(f.role), `${f.id} cannot carry a forecast role "${f.role}.forecast.N"`).to.equal(true);
+                    assert.equal(FORECAST_ROLES.has(f.role), true, `${f.id} cannot carry a forecast role "${f.role}.forecast.N"`);
                 }
             });
 
@@ -328,9 +328,9 @@ describe('fields — structure', () => {
                     if (f.min === undefined && f.max === undefined) {
                         continue;
                     }
-                    expect(f.type, `${f.id} has a range but is ${f.type}`).to.equal('number');
+                    assert.equal(f.type, 'number', `${f.id} has a range but is ${f.type}`);
                     if (f.min !== undefined && f.max !== undefined) {
-                        expect(f.min, `${f.id}`).to.be.below(f.max);
+                        assert.ok(f.min < f.max, `${f.id}`);
                     }
                 }
             });
@@ -338,8 +338,8 @@ describe('fields — structure', () => {
             it('puts unit and digits only on numbers', () => {
                 for (const f of table) {
                     if (f.type !== 'number') {
-                        expect(f.unit, `${f.id} has a unit but is ${f.type}`).to.equal(undefined);
-                        expect(f.digits, `${f.id} has digits but is ${f.type}`).to.equal(undefined);
+                        assert.equal(f.unit, undefined, `${f.id} has a unit but is ${f.type}`);
+                        assert.equal(f.digits, undefined, `${f.id} has digits but is ${f.type}`);
                     }
                 }
             });
@@ -347,31 +347,32 @@ describe('fields — structure', () => {
             it('produces the declared type', () => {
                 for (const f of table) {
                     const value = coerceValue(f.get({}, CTX), f);
-                    expect(typeof value, `${f.id}`).to.equal(f.type);
+                    assert.equal(typeof value, f.type, `${f.id}`);
                 }
             });
 
             it('survives an empty and a half-filled source', () => {
                 for (const f of table) {
-                    expect(() => f.get({}, CTX), `${f.id} on {}`).to.not.throw();
-                    expect(() => f.get({ weather: null, wind: null, prec: null, temperature: null }, CTX), `${f.id} on nulls`).to.not.throw();
+                    assert.doesNotThrow(() => f.get({}, CTX), `${f.id} on {}`);
+                    assert.doesNotThrow(() => f.get({ weather: null, wind: null, prec: null, temperature: null }, CTX), `${f.id} on nulls`);
                 }
             });
         });
     }
 
     it('keeps the day sections in order', () => {
-        expect([...SPACE_SEGMENTS]).to.deep.equal(['morning', 'afternoon', 'evening', 'night']);
+        assert.deepEqual([...SPACE_SEGMENTS], ['morning', 'afternoon', 'evening', 'night']);
     });
 
     it('no longer carries the renamed day-section ids', () => {
         // `icon` and `text` became `weather_icon` and `weather_text` in 0.1.3.
         // Reintroducing them would resurrect the states cleanupLegacySpaceFields deletes.
         for (const legacy of LEGACY_SPACE_FIELDS) {
-            expect(
+            assert.equal(
                 SPACE_FIELDS.some((f) => f.id === legacy),
+                false,
                 `${legacy} is back in SPACE_FIELDS`,
-            ).to.equal(false);
+            );
         }
     });
 
@@ -380,12 +381,12 @@ describe('fields — structure', () => {
         const astroIds = new Set(ASTRO_FIELDS.map((f) => f.id));
         for (const extra of CURRENT_EXTRA) {
             if (extra.astro) {
-                expect(extra.from, `${extra.id}`).to.match(/^astro\./);
-                expect(astroIds.has(extra.from.slice('astro.'.length)), `${extra.id} points at a missing astro field`).to.equal(true);
+                assert.match(extra.from, /^astro\./, `${extra.id}`);
+                assert.equal(astroIds.has(extra.from.slice('astro.'.length)), true, `${extra.id} points at a missing astro field`);
             } else {
-                expect(dayIds.has(extra.from), `${extra.id} points at a missing day field`).to.equal(true);
+                assert.equal(dayIds.has(extra.from), true, `${extra.id} points at a missing day field`);
             }
-            expect(KNOWN_ROLES.has(extra.role), `${extra.id} uses unknown role "${extra.role}"`).to.equal(true);
+            assert.equal(KNOWN_ROLES.has(extra.role), true, `${extra.id} uses unknown role "${extra.role}"`);
         }
     });
 });
@@ -395,27 +396,30 @@ describe('fields — roleFor', () => {
     const date = DAY_FIELDS.find((f) => f.id === 'date')!;
 
     it('adds the day index to forecast roles inside day_N', () => {
-        expect(roleFor(tempMax, 0)).to.equal('value.temperature.max.forecast.0');
-        expect(roleFor(tempMax, 6)).to.equal('value.temperature.max.forecast.6');
+        assert.equal(roleFor(tempMax, 0), 'value.temperature.max.forecast.0');
+        assert.equal(roleFor(tempMax, 6), 'value.temperature.max.forecast.6');
     });
 
     it('keeps the plain role outside a day', () => {
-        expect(roleFor(tempMax)).to.equal('value.temperature.max');
+        assert.equal(roleFor(tempMax), 'value.temperature.max');
     });
 
     it('never touches fields without a forecast role', () => {
-        expect(roleFor(date, 0)).to.equal('text');
+        assert.equal(roleFor(date, 0), 'text');
     });
 
     it('marks day_0 as a weather forecast for the type detector', () => {
         // Required by @iobroker/type-detector (weatherForecast): icon, min and max of today.
         const roles = DAY_FIELDS.map((f) => roleFor(f, 0));
-        expect(roles).to.include.members(['weather.icon.forecast.0', 'value.temperature.min.forecast.0', 'value.temperature.max.forecast.0']);
+        assert.ok(['weather.icon.forecast.0', 'value.temperature.min.forecast.0', 'value.temperature.max.forecast.0'].every((member) => roles.includes(member)));
     });
 
     it('does not let a second day field collide with the precipitation amount of today', () => {
         const mm = DAY_FIELDS.filter((f) => /^value\.precipitation(\.forecast\.0)?$/.test(roleFor(f, 0)) && f.unit === 'mm');
-        expect(mm.map((f) => f.id)).to.deep.equal(['prec_sum']);
+        assert.deepEqual(
+            mm.map((f) => f.id),
+            ['prec_sum'],
+        );
     });
 });
 
@@ -447,12 +451,12 @@ function fieldById(table: FieldDef[], id: string): FieldDef {
 function checkValues(name: string, table: FieldDef[], source: unknown, expected: Record<string, unknown>): void {
     describe(name, () => {
         it('has an expectation for every field and no leftovers', () => {
-            expect(table.map((f) => f.id).sort()).to.deep.equal(Object.keys(expected).sort());
+            assert.deepEqual(table.map((f) => f.id).sort(), Object.keys(expected).sort());
         });
 
         for (const field of table) {
             it(`${field.id}`, () => {
-                expect(coerceValue(field.get(source, CTX), field)).to.deep.equal(expected[field.id]);
+                assert.deepEqual(coerceValue(field.get(source, CTX), field), expected[field.id]);
             });
         }
     });
@@ -467,30 +471,30 @@ describe('fields — values', () => {
     it('falls back to the average when the API omits the wind maximum', () => {
         const field = fieldById(DAY_FIELDS, 'wind_speed_max');
         const withoutMax = { ...DAY, wind: { ...DAY.wind, max: null } };
-        expect(coerceValue(field.get(withoutMax, CTX), field)).to.equal(14.2);
+        assert.equal(coerceValue(field.get(withoutMax, CTX), field), 14.2);
     });
 
     it('prefers the icon file name delivered by the API over the state code', () => {
         const field = fieldById(HOUR_FIELDS, 'weather_icon');
-        expect(coerceValue(field.get(HOUR, CTX), field)).to.equal(`${ICON}/n_4.svg`);
+        assert.equal(coerceValue(field.get(HOUR, CTX), field), `${ICON}/n_4.svg`);
         const withoutIcon = { ...HOUR, weather: { state: 4, text: 'Bedeckt' } };
-        expect(coerceValue(field.get(withoutIcon, CTX), field)).to.equal(`${ICON}/n_4.svg`);
+        assert.equal(coerceValue(field.get(withoutIcon, CTX), field), `${ICON}/n_4.svg`);
         const daytime = { ...withoutIcon, isNight: false };
-        expect(coerceValue(field.get(daytime, CTX), field)).to.equal(`${ICON}/d_4.svg`);
+        assert.equal(coerceValue(field.get(daytime, CTX), field), `${ICON}/d_4.svg`);
     });
 
     it('translates the moon tables with the configured language', () => {
         const phase = fieldById(ASTRO_FIELDS, 'moonphase_text');
         const zodiac = fieldById(ASTRO_FIELDS, 'moonzodiac_text');
         const english: RenderContext = { ...CTX, lang: 'en' };
-        expect(coerceValue(phase.get(ASTRO, english), phase)).to.equal('Waxing Crescent');
-        expect(coerceValue(zodiac.get(ASTRO, english), zodiac)).to.equal('Virgo');
+        assert.equal(coerceValue(phase.get(ASTRO, english), phase), 'Waxing Crescent');
+        assert.equal(coerceValue(zodiac.get(ASTRO, english), zodiac), 'Virgo');
     });
 
     it('reports zero instead of a broken value when the API omits a block', () => {
         for (const [, table] of TABLES) {
             for (const field of table.filter((f) => f.type === 'number')) {
-                expect(coerceValue(field.get({}, CTX), field), field.id).to.equal(0);
+                assert.equal(coerceValue(field.get({}, CTX), field), 0, field.id);
             }
         }
     });
