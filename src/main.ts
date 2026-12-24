@@ -19,7 +19,27 @@
 
 import * as utils from '@iobroker/adapter-core';
 import { ASTRO_FIELDS, CURRENT_EXTRA, DAY_FIELDS, HOUR_FIELDS, LEGACY_SPACE_FIELDS, roleFor, SPACE_FIELDS, SPACE_SEGMENTS } from './lib/fields';
-import { budgetAllows, cloudsPercent, coerceValue, dayKey, extractValue, formatDate, getDayName, iconUrl, isoTime, localParts, monthKey, pad, round, scheduleOffsetMinutes, shiftMinutes, smallestGapHours, timeToMinutes } from './lib/helpers';
+import {
+    budgetAllows,
+    cloudsPercent,
+    coerceValue,
+    dayKey,
+    disabledGroupPaths,
+    extractValue,
+    formatDate,
+    getDayName,
+    iconUrl,
+    isoTime,
+    localParts,
+    monthKey,
+    pad,
+    remainingCalls,
+    round,
+    scheduleOffsetMinutes,
+    shiftMinutes,
+    smallestGapHours,
+    timeToMinutes,
+} from './lib/helpers';
 import type { Translated } from './lib/i18n';
 import { NOW_PREFIX, dayHourPrefix, dayLabel, dayPrefix, daySegmentPrefix, hourLabel, label, prefixed, segmentLabel } from './lib/i18n';
 import type { TimerHandle } from './lib/scheduler';
@@ -54,6 +74,8 @@ class WetterComAdapter extends utils.Adapter {
      */
     private pendingQualityFix = new Set<string>();
     private isFetching = false;
+    /** Ends the running API request on unload. */
+    private requestAbort: AbortController | null = null;
     private authFailed = false;
     private unloaded = false;
 
@@ -79,6 +101,13 @@ class WetterComAdapter extends utils.Adapter {
         this.validateSchedule(times);
 
         await this.ensureInfoStates();
+        // Here and not only after a fetch, because the startup fetch may be
+        // skipped by the cooldown. Before the first subscription and timer, so
+        // it never runs at the same time as a fetch.
+        await this.cleanupDisabledGroups();
+        if (this.unloaded) {
+            return;
+        }
         this.subscribeStates('info.force_update');
         this.subscribeStates('info.reset_counter');
         // `ensured` remembers which objects exist so they are not looked up
@@ -114,17 +143,28 @@ class WetterComAdapter extends utils.Adapter {
         // host that was switched off at midnight does not break the counters.
         this.timers.push(scheduleDaily(this, 0, 1, () => void this.rollPeriods()));
 
-        if (this.config.enableCurrent) {
+        if (this.currentEnabled) {
             this.timers.push(scheduleHourly(this, 1, () => void this.updateCurrent('hourly')));
+        } else if (this.config.enableCurrent) {
+            this.log.info('The folder "current" is switched off: it needs hourly values for at least one day (instance settings, tab "Data").');
         }
 
-        await this.fetchForecast('startup');
+        const skipped = await this.fetchForecast('startup');
+        if (this.unloaded) {
+            return;
+        }
 
         // `current` must not depend on the startup fetch: that fetch is skipped
         // whenever the cooldown, the budget or a missing key says so.
         await this.updateCurrent('startup');
 
-        await this.restoreConnectionAfterSkippedStartup();
+        // Without this, every restart would leave the instance marked as offline
+        // in the admin until the next scheduled fetch, which can be more than ten
+        // hours away with the default schedule. Only for a skipped fetch: after a
+        // rejected key or a network error the instance has to stay disconnected.
+        if (skipped && !this.unloaded) {
+            await this.updateConnectionByForecastAge();
+        }
     }
 
     /**
@@ -155,28 +195,19 @@ class WetterComAdapter extends utils.Adapter {
     }
 
     /**
-     * Reports the instance as connected when the startup fetch was skipped but
-     * the stored forecast is still usable.
+     * Reports the instance as connected as long as the stored forecast is usable.
      *
-     * A skipped fetch is not a failure: the cooldown and the budget tiers are
-     * meant to skip. Without this, every restart would leave the instance marked
-     * as offline in the admin until the next scheduled fetch, which can be more
-     * than ten hours away with the default schedule.
+     * For the cases in which no new forecast arrived although the key and the
+     * network are fine: a fetch skipped by the cooldown or the budget tiers, or
+     * an answer of the server without a forecast. A single such answer is no
+     * reason to show the instance as disconnected until the next fetch, an
+     * outage that lasts longer than a day is.
      */
-    private async restoreConnectionAfterSkippedStartup(): Promise<void> {
-        const connection = await this.getStateAsync('info.connection');
-        if (connection?.val === true) {
-            return;
-        }
-
-        const lastSync = await this.getStateAsync('info.last_sync_ts');
-        const ts = typeof lastSync?.val === 'number' ? lastSync.val : 0;
-        if (ts <= 0 || Date.now() - ts > FORECAST_USABLE_FOR_MS) {
-            return;
-        }
-
-        await this.setStateAsync('info.connection', { val: true, ack: true });
-        this.log.debug('Startup fetch skipped, but the stored forecast is still current — reporting as connected.');
+    private async updateConnectionByForecastAge(): Promise<void> {
+        const lastSync = await this.getNumber('info.last_sync_ts');
+        const usable = lastSync > 0 && Date.now() - lastSync <= FORECAST_USABLE_FOR_MS;
+        await this.setStateChangedAsync('info.connection', { val: usable, ack: true });
+        this.log.debug(`No new forecast, the stored one is ${usable ? 'still current — reporting as connected' : 'outdated — reporting as disconnected'}.`);
     }
 
     /**
@@ -204,6 +235,8 @@ class WetterComAdapter extends utils.Adapter {
                 timer.cancel();
             }
             this.timers = [];
+            // In compact mode the process goes on, so the request would as well.
+            this.requestAbort?.abort();
             void this.setState('info.connection', { val: false, ack: true });
         } catch {
             // nothing we can do at this point
@@ -226,6 +259,7 @@ class WetterComAdapter extends utils.Adapter {
             this.log.warn('Monthly request counter reset to 0 by user request.');
             void this.setStateAsync('info.requests_month', { val: 0, ack: true });
             void this.setStateAsync('info.requests_month_period', { val: monthKey(new Date()), ack: true });
+            void this.updateRequestsLeft(0);
         }
     }
 
@@ -244,6 +278,11 @@ class WetterComAdapter extends utils.Adapter {
             result.push({ time: String(entry.time).trim(), tier });
         }
         return result;
+    }
+
+    /** `current` is copied from the hourly values, so without them it counts as switched off. */
+    private get currentEnabled(): boolean {
+        return !!this.config.enableCurrent && !!this.config.enableHourly && !(Number(this.config.hourlyDays) < 1);
     }
 
     private get maxTier(): number {
@@ -503,6 +542,7 @@ class WetterComAdapter extends utils.Adapter {
             }
             await this.setStateAsync('info.requests_month', { val: 0, ack: true });
             await this.setStateAsync('info.requests_month_period', { val: month, ack: true });
+            await this.updateRequestsLeft(0);
         }
 
         const day = dayKey(now);
@@ -565,12 +605,22 @@ class WetterComAdapter extends utils.Adapter {
         return verdict.allowed;
     }
 
+    /**
+     * Keeps `info.requests_left` in step with the monthly counter. Without a
+     * limit there is nothing to count down, the state then shows 0.
+     *
+     * @param usage Calls already spent this month.
+     */
+    private async updateRequestsLeft(usage: number): Promise<void> {
+        const left = remainingCalls(usage, Number(this.config.monthlyLimit) || 0);
+        await this.setStateAsync('info.requests_left', { val: isFinite(left) ? left : 0, ack: true });
+    }
+
     private async countRequest(): Promise<void> {
-        const limit = Number(this.config.monthlyLimit) || 0;
         await this.setStateAsync('info.requests_today', { val: (await this.getNumber('info.requests_today')) + 1, ack: true });
         const month = (await this.getNumber('info.requests_month')) + 1;
         await this.setStateAsync('info.requests_month', { val: month, ack: true });
-        await this.setStateAsync('info.requests_left', { val: limit > 0 ? Math.max(0, limit - month) : 0, ack: true });
+        await this.updateRequestsLeft(month);
     }
 
     // -------------------------------------------------------------------- fetch
@@ -581,6 +631,7 @@ class WetterComAdapter extends utils.Adapter {
         // this.setTimeout instead of the bare global: the adapter clears its own
         // timers on unload, and the repository checker asks for it (S5005).
         const timer = this.setTimeout(() => controller.abort(), timeoutMs);
+        this.requestAbort = controller;
         try {
             const response = await fetch(url, {
                 method: 'GET',
@@ -591,13 +642,22 @@ class WetterComAdapter extends utils.Adapter {
             return { status: response.status, body };
         } finally {
             this.clearTimeout(timer);
+            this.requestAbort = null;
         }
     }
 
-    private async fetchForecast(reason: FetchReason, tier = 1, label = ''): Promise<void> {
+    /**
+     * Fetches the forecast and writes it to the states.
+     *
+     * @param reason What triggered the fetch.
+     * @param tier Priority of a scheduled fetch.
+     * @param label Configured time of a scheduled fetch, for the log.
+     * @returns True when no forecast was fetched although nothing is wrong, i.e. because of the cooldown or the monthly limit.
+     */
+    private async fetchForecast(reason: FetchReason, tier = 1, label = ''): Promise<boolean> {
         if (this.isFetching || this.unloaded) {
             this.log.debug('Fetch already running or adapter shutting down — skipped.');
-            return;
+            return false;
         }
         this.isFetching = true;
 
@@ -606,24 +666,24 @@ class WetterComAdapter extends utils.Adapter {
 
             if (this.authFailed && (reason === 'scheduled' || reason === 'startup')) {
                 this.log.warn('Fetch skipped: the API key was rejected previously. Please correct it in the instance settings.');
-                return;
+                return false;
             }
 
             const apiKey = String(this.config.apiKey || '').trim();
             if (apiKey.length < 10) {
                 this.log.error('No valid API key configured. Get one at https://www.meteonomiqs.com and enter it in the instance settings.');
                 await this.setStateAsync('info.status', { val: 'no API key', ack: true });
-                return;
+                return false;
             }
 
             if (!(await this.checkBudget(reason, tier, label || reason))) {
-                return;
+                return true;
             }
 
             const location = await this.resolveLocation();
             if (!location) {
                 await this.setStateAsync('info.status', { val: 'no location', ack: true });
-                return;
+                return false;
             }
 
             const forecastDays = Math.max(1, Math.min(Math.round(Number(this.config.forecastDays) || 7), MAX_FORECAST_DAYS));
@@ -631,6 +691,7 @@ class WetterComAdapter extends utils.Adapter {
             this.log.debug(`Fetching forecast (${label || reason}) for ${location.lat}/${location.lon}, ${forecastDays} days.`);
 
             const maxRetries = Math.max(0, Math.round(Number(this.config.maxRetries) || 0));
+            const limit = Number(this.config.monthlyLimit) || 0;
             const reserve = Math.max(0, Number(this.config.reserveCalls) || 0);
             let payload: ApiForecast | null = null;
 
@@ -643,9 +704,12 @@ class WetterComAdapter extends utils.Adapter {
                 } catch (e) {
                     networkError = e;
                 }
+                if (this.unloaded) {
+                    return false;
+                }
 
                 // Retries must not eat the emergency reserve.
-                const mayRetry = attempt < maxRetries && (await this.getNumber('info.requests_left', Number(this.config.monthlyLimit) || 0)) > reserve;
+                const mayRetry = attempt < maxRetries && remainingCalls(await this.getNumber('info.requests_month'), limit) > reserve;
 
                 if (networkError || !result) {
                     const message = networkError instanceof Error ? networkError.message : String(networkError);
@@ -657,7 +721,7 @@ class WetterComAdapter extends utils.Adapter {
                     }
                     await this.setStateAsync('info.status', { val: 'network error', ack: true });
                     await this.setStateAsync('info.connection', { val: false, ack: true });
-                    return;
+                    return false;
                 }
 
                 // 401/403 are rejected by the gateway before metering, so they do not count.
@@ -667,16 +731,18 @@ class WetterComAdapter extends utils.Adapter {
 
                 if (result.status === 429) {
                     this.log.error('API quota exhausted (HTTP 429). Setting the local counter to the configured limit.');
-                    await this.setStateAsync('info.requests_month', { val: Number(this.config.monthlyLimit) || 0, ack: true });
+                    await this.setStateAsync('info.requests_month', { val: limit, ack: true });
                     await this.setStateAsync('info.status', { val: 'HTTP 429 — quota exhausted', ack: true });
-                    return;
+                    await this.updateRequestsLeft(limit);
+                    // Same situation as the monthly limit in checkBudget().
+                    return true;
                 }
                 if (result.status === 401 || result.status === 403) {
                     this.authFailed = true;
                     this.log.error(`API key rejected (HTTP ${result.status}). Automatic fetches are paused until the key is changed.`);
                     await this.setStateAsync('info.status', { val: `HTTP ${result.status} — invalid key`, ack: true });
                     await this.setStateAsync('info.connection', { val: false, ack: true });
-                    return;
+                    return false;
                 }
                 if (result.status >= 500) {
                     this.log[mayRetry ? 'warn' : 'error'](`Server error HTTP ${result.status}.`);
@@ -685,12 +751,14 @@ class WetterComAdapter extends utils.Adapter {
                         continue;
                     }
                     await this.setStateAsync('info.status', { val: `HTTP ${result.status}`, ack: true });
-                    return;
+                    await this.updateConnectionByForecastAge();
+                    return false;
                 }
                 if (result.status !== 200) {
                     this.log.error(`Unexpected status code HTTP ${result.status}.`);
                     await this.setStateAsync('info.status', { val: `HTTP ${result.status}`, ack: true });
-                    return;
+                    await this.updateConnectionByForecastAge();
+                    return false;
                 }
 
                 try {
@@ -698,7 +766,8 @@ class WetterComAdapter extends utils.Adapter {
                 } catch {
                     this.log.error('The API response could not be parsed as JSON.');
                     await this.setStateAsync('info.status', { val: 'JSON parse error', ack: true });
-                    return;
+                    await this.updateConnectionByForecastAge();
+                    return false;
                 }
                 break;
             }
@@ -706,7 +775,8 @@ class WetterComAdapter extends utils.Adapter {
             if (!payload || !Array.isArray(payload.summary) || payload.summary.length === 0) {
                 this.log.error('The API response contains no forecast data.');
                 await this.setStateAsync('info.status', { val: 'empty response', ack: true });
-                return;
+                await this.updateConnectionByForecastAge();
+                return false;
             }
 
             this.authFailed = false;
@@ -724,10 +794,15 @@ class WetterComAdapter extends utils.Adapter {
             await this.setStateAsync('info.status', { val: 'ok', ack: true });
             await this.setStateAsync('info.last_error', { val: '', ack: true });
             await this.setStateAsync('info.connection', { val: true, ack: true });
+            return false;
         } catch (e) {
+            if (this.unloaded) {
+                return false;
+            }
             const message = e instanceof Error ? e.message : String(e);
             this.log.error(`Unexpected error: ${message}`);
             await this.setStateAsync('info.last_error', { val: message, ack: true });
+            return false;
         } finally {
             this.isFetching = false;
         }
@@ -855,7 +930,8 @@ class WetterComAdapter extends utils.Adapter {
                         continue;
                     }
                     const validId = `${hourlyPath}.${hourText}.valid`;
-                    if (this.ensured.has(validId)) {
+                    // `ensured` is empty after a restart, the state may exist nevertheless.
+                    if (this.ensured.has(validId) || (await this.getObjectAsync(validId))) {
                         buffer.push(this.writeState(validId, false));
                     }
                 }
@@ -898,6 +974,7 @@ class WetterComAdapter extends utils.Adapter {
 
         await this.cleanupObsoleteDays(maxDays);
         await this.cleanupLegacySpaceFields(maxDays);
+        await this.cleanupDisabledGroups();
         await this.updateCurrent('after fetch');
         return maxDays;
     }
@@ -909,13 +986,52 @@ class WetterComAdapter extends utils.Adapter {
             if (!existing) {
                 continue;
             }
-            await this.delObjectAsync(path, { recursive: true });
-            for (const cached of Array.from(this.ensured)) {
-                if (cached === path || cached.startsWith(`${path}.`)) {
-                    this.ensured.delete(cached);
-                }
-            }
+            await this.removeTree(path);
             this.log.debug(`Removed obsolete day folder: ${path}`);
+        }
+    }
+
+    /**
+     * Removes the data points of groups that are switched off in the settings.
+     * Nothing writes them any more, so they would show their last values forever.
+     *
+     * A failure must neither stop the adapter nor spoil a successful fetch: what
+     * is left is removed by the next run.
+     */
+    private async cleanupDisabledGroups(): Promise<void> {
+        const removed: string[] = [];
+        try {
+            const prefix = `${this.namespace}.`;
+            const { rows } = await this.getObjectListAsync({ startkey: prefix, endkey: `${prefix}\u9999` });
+            const ids = rows.map((row) => row.id.slice(prefix.length));
+            for (const path of disabledGroupPaths(ids, this.config)) {
+                if (this.unloaded) {
+                    break;
+                }
+                await this.removeTree(path);
+                removed.push(path);
+            }
+        } catch (e) {
+            if (!this.unloaded) {
+                this.log.warn(`Data points of switched-off groups could not be removed: ${e instanceof Error ? e.message : String(e)}`);
+            }
+        }
+        if (removed.length > 0) {
+            this.log.info(`Removed the data points of groups that are switched off in the settings (tab "Data"): ${removed.join(', ')}`);
+        }
+    }
+
+    /**
+     * Deletes an object with everything below it and forgets that it existed.
+     *
+     * @param path Object id relative to the adapter namespace.
+     */
+    private async removeTree(path: string): Promise<void> {
+        await this.delObjectAsync(path, { recursive: true });
+        for (const cached of Array.from(this.ensured)) {
+            if (cached === path || cached.startsWith(`${path}.`)) {
+                this.ensured.delete(cached);
+            }
         }
     }
 
@@ -957,11 +1073,7 @@ class WetterComAdapter extends utils.Adapter {
      * @param reason What triggered the refresh; shown in the debug log.
      */
     private async updateCurrent(reason: string): Promise<void> {
-        if (!this.config.enableCurrent) {
-            return;
-        }
-        if (!this.config.enableHourly || Number(this.config.hourlyDays) < 1) {
-            this.log.warn('The "current" folder needs hourly values for at least one day. Please enable them in the instance settings.');
+        if (!this.currentEnabled) {
             return;
         }
 

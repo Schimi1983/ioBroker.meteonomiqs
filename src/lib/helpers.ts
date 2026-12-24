@@ -429,6 +429,17 @@ export function dayKey(date: Date): string {
 }
 
 /**
+ * Calls that are left in this month.
+ *
+ * @param usage Calls already spent this month.
+ * @param limit Monthly allowance; 0 means "no limit".
+ * @returns Remaining calls, Infinity without a limit.
+ */
+export function remainingCalls(usage: number, limit: number): number {
+    return limit > 0 ? Math.max(0, limit - usage) : Infinity;
+}
+
+/**
  * Decides whether a fetch of the given priority tier fits into the remaining
  * monthly budget.
  *
@@ -461,4 +472,45 @@ export function budgetAllows(usage: number, limit: number, tier: number, now: Da
     }
     // Tier 1 is the last one standing: rather every other day than not at all.
     return { allowed: now.getDate() % 2 === 0, mode: 'emergency' };
+}
+
+/**
+ * Picks the folders and states of groups that are switched off in the settings.
+ *
+ * Only an explicit `false` counts as switched off and only a usable number limits
+ * the hourly days. An option that is missing in the settings (e.g. an instance of
+ * an older version) was never switched off by the user, so nothing goes because of it.
+ *
+ * Works on the ids that exist rather than on a fixed list of folders: if a deletion
+ * was interrupted, the folder object can be gone while states below it are left.
+ *
+ * @param ids Existing object ids, relative to the adapter namespace.
+ * @param config Instance settings.
+ * @returns Ids to delete together with everything below them.
+ */
+export function disabledGroupPaths(ids: Iterable<string>, config: Partial<ioBroker.AdapterConfig>): string[] {
+    const configured: unknown = config.hourlyDays;
+    const isNumber = typeof configured === 'number' || (typeof configured === 'string' && configured.trim() !== '');
+    const days = isNumber ? Math.round(Number(configured)) : NaN;
+    const hourlyDays = config.enableHourly === false ? 0 : isNaN(days) ? Infinity : days;
+
+    const paths = new Set<string>();
+    for (const id of ids) {
+        const [top, group] = id.split('.');
+        const day = /^day_(\d+)$/.exec(top);
+        if (day) {
+            const off = (group === 'hourly' && Number(day[1]) >= hourlyDays) || (group === 'spaces' && config.enableSpaces === false) || (group === 'astro' && config.enableAstro === false);
+            if (off) {
+                paths.add(`${top}.${group}`);
+            }
+        } else if (top === 'current') {
+            // Copied from the hourly values, so it cannot exist without them.
+            if (config.enableCurrent === false || hourlyDays < 1) {
+                paths.add(top);
+            }
+        } else if ((id === 'forecast_json' || id === 'hourly_json') && config.enableJson === false) {
+            paths.add(id);
+        }
+    }
+    return Array.from(paths).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
 }

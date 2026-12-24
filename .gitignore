@@ -12,3 +12,6 @@ npm-debug.log*
 .DS_Store
 .dev-server/
 .commitinfo
+
+# Compiled TypeScript, built by CI before publishing to npm (common.nogit)
+build/
