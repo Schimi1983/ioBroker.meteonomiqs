@@ -184,12 +184,7 @@ Every installation shifts all fetch times by the same few minutes (up to 15, der
 
 ### Development
 
-```bash
-npm install
-npm run build
-npm run lint
-npm test
-```
+See [DEVELOPMENT.md](DEVELOPMENT.md).
 
 </details>
 

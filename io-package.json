@@ -141,6 +141,10 @@
     "enabled": true,
     "extIcon": "https://raw.githubusercontent.com/Schimi1983/ioBroker.meteonomiqs/main/admin/meteonomiqs.png",
     "readme": "https://github.com/Schimi1983/ioBroker.meteonomiqs/blob/main/README.md",
+    "docs": {
+      "en": "README.md",
+      "de": "docs/de/README.md"
+    },
     "loglevel": "info",
     "mode": "daemon",
     "type": "weather",
