@@ -151,6 +151,7 @@
       "config": "json"
     },
     "tier": 3,
+    "nogit": true,
     "dependencies": [
       {
         "js-controller": ">=6.0.11"
