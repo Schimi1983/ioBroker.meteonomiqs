@@ -209,7 +209,7 @@ Bug reports and ideas in the [issues](https://github.com/Schimi1983/ioBroker.met
     Placeholder for the next version (at the beginning of the line):
     ### **WORK IN PROGRESS**
 -->
-### **WORK IN PROGRESS**
+### 0.3.0 (2026-12-24)
 
 - (Schimi1983) The adapter can no longer be installed directly from GitHub, only from the ioBroker repository or npm; updates in the admin work as before
 - (Schimi1983) Data points of groups that are switched off in the settings are now deleted instead of keeping their last values: hourly values (also those of days above "Hourly values for … days"), day sections, the folder `astro`, the folder `current` and the JSON forecast. If you still use them in scripts, visualizations or a recording, switch the group on in the *Data* tab before the update
@@ -241,10 +241,6 @@ Bug reports and ideas in the [issues](https://github.com/Schimi1983/ioBroker.met
 
 - New state `wind_bft` in the day, day-section and hourly values, and with that in `current`: the wind force on the Beaufort scale (0-12), derived from the average wind speed. Handy for scripts that react to wind strength without converting km/h themselves, e.g. retracting an awning from force 6
 - Objects deleted in the object browser while the adapter is running are created again on the next fetch. Until now they only came back after a restart of the instance, and every write in between was logged as "has no existing object"
-
-### 0.2.7 (2026-09-06)
-
-- Raised the required `@iobroker/adapter-core` to `^3.4.3` (`[W0034]`) and the release-script license plugin to `^5.2.2` (`[S0064]`). Both caret ranges already resolved to those versions; only the declared minimums lagged behind, so nothing changes at runtime
 
 [Older changelogs can be found there](CHANGELOG_OLD.md)
 
