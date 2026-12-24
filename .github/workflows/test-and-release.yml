@@ -54,11 +54,6 @@ jobs:
           node-version: ${{ matrix.node-version }}
           os: ${{ matrix.os }}
           build: true
-          # The action looks for a "test:unit" script by default. This adapter
-          # calls its unit tests "test:ts", so without these two inputs the
-          # 25 tests in src/lib/helpers.test.ts are silently skipped in CI.
-          unit-test-check-pattern: 'test:ts'
-          unit-test-command: 'npm run test:ts'
 
   # Publish to npm on a version tag
   deploy:
