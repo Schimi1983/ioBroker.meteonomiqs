@@ -212,6 +212,13 @@ Bug reports and ideas in the [issues](https://github.com/Schimi1983/ioBroker.met
     Placeholder for the next version (at the beginning of the line):
     ### **WORK IN PROGRESS**
 -->
+### **WORK IN PROGRESS**
+
+- (Schimi1983) The instance is no longer shown as connected after a start with a missing or rejected API key or without network. If the server of wetter.com does not deliver a forecast for more than a day, the instance is shown as disconnected
+- (Schimi1983) "Retries on error" also work without a monthly limit, right after the installation and at the start of a new month
+- (Schimi1983) `info.requests_left` is updated at the start of a new month, after the counter was reset and when the server reports that the calls are used up
+- (Schimi1983) No more hourly warning about the folder `current` when the hourly values are switched off
+
 ### 0.2.11 (2026-10-30)
 
 - State roles follow the ioBroker role catalogue more closely. The day values carry the official forecast roles (`value.temperature.max.forecast.0` for today, `.forecast.1` for tomorrow, …), so the ioBroker type detector recognises `day_0` as a weather forecast (Material, iot, devices). In `current` the felt temperature is now recognised as well

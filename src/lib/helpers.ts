@@ -429,6 +429,17 @@ export function dayKey(date: Date): string {
 }
 
 /**
+ * Calls that are left in this month.
+ *
+ * @param usage Calls already spent this month.
+ * @param limit Monthly allowance; 0 means "no limit".
+ * @returns Remaining calls, Infinity without a limit.
+ */
+export function remainingCalls(usage: number, limit: number): number {
+    return limit > 0 ? Math.max(0, limit - usage) : Infinity;
+}
+
+/**
  * Decides whether a fetch of the given priority tier fits into the remaining
  * monthly budget.
  *

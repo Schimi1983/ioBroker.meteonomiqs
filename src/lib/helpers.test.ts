@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { beaufort, budgetAllows, cloudsPercent, dayLength, extractValue, formatDate, iconUrl, isoTime, localParts, parseApiDate, round, scheduleOffsetMinutes, shiftMinutes, smallestGapHours, timeToMinutes } from './helpers';
+import { beaufort, budgetAllows, cloudsPercent, dayLength, extractValue, formatDate, iconUrl, isoTime, localParts, parseApiDate, remainingCalls, round, scheduleOffsetMinutes, shiftMinutes, smallestGapHours, timeToMinutes } from './helpers';
 
 const ICONS = 'https://cs3.wettercomassets.com/wcomv5/images/icons/weather';
 
@@ -220,6 +220,20 @@ describe('helpers', () => {
             assert.equal(round(12.34567, 1), 12.3);
             assert.equal(round(NaN), 0);
             assert.equal(round(Infinity), 0);
+        });
+    });
+
+    describe('remainingCalls()', () => {
+        it('counts down to 0 and never below', () => {
+            assert.equal(remainingCalls(0, 100), 100, 'a fresh month has everything left');
+            assert.equal(remainingCalls(94, 100), 6);
+            assert.equal(remainingCalls(100, 100), 0);
+            assert.equal(remainingCalls(120, 100), 0);
+        });
+
+        it('never runs out without a limit, so that retries stay possible', () => {
+            assert.equal(remainingCalls(0, 0), Infinity);
+            assert.equal(remainingCalls(9999, 0), Infinity);
         });
     });
 
