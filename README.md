@@ -211,8 +211,8 @@ Bug reports and ideas in the [issues](https://github.com/Schimi1983/ioBroker.met
 -->
 ### **WORK IN PROGRESS**
 
-- (Schimi1983) **BREAKING:** the adapter can no longer be installed directly from GitHub, only from the ioBroker repository or npm; updates in the admin work as before
-- (Schimi1983) **BREAKING:** data points of groups that are switched off in the settings are now deleted instead of keeping their last values: hourly values (also those of days above "Hourly values for … days"), day sections, the folder `astro`, the folder `current` and the JSON forecast. If you still use them in scripts, visualizations or a recording, switch the group on in the *Data* tab before the update
+- (Schimi1983) The adapter can no longer be installed directly from GitHub, only from the ioBroker repository or npm; updates in the admin work as before
+- (Schimi1983) Data points of groups that are switched off in the settings are now deleted instead of keeping their last values: hourly values (also those of days above "Hourly values for … days"), day sections, the folder `astro`, the folder `current` and the JSON forecast. If you still use them in scripts, visualizations or a recording, switch the group on in the *Data* tab before the update
 - (Schimi1983) The instance is no longer shown as connected after a start with a missing or rejected API key or without network. If the server of wetter.com does not deliver a forecast for more than a day, the instance is shown as disconnected
 - (Schimi1983) "Retries on error" also work without a monthly limit, right after the installation and at the start of a new month
 - (Schimi1983) `info.requests_left` is updated at the start of a new month, after the counter was reset and when the server reports that the calls are used up
