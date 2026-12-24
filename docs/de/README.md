@@ -97,6 +97,8 @@ Hier wählst du, welche Werte angelegt werden. Mehr einschalten kostet **keine z
 | Vorhersage als JSON | `forecast_json` und `hourly_json` für Widgets |
 | Wetterwarnungen, Sonne und Mond, Luftdruck / Taupunkt, Schnee | Zusätzliche Datenpunkte, abschalten, was du nicht brauchst |
 
+**Ausschalten löscht Datenpunkte:** Schaltest du die Tagesabschnitte, die Stundenwerte, die aktuelle Stunde, die Vorhersage als JSON oder Sonne und Mond (Ordner `astro` jedes Tages) aus oder verringerst du die Zahl der Tage mit Stundenwerten, löscht der Adapter die nicht mehr benötigten Datenpunkte, samt ihren Einstellungen wie einer Aufzeichnung mit *history*. Ohne Stundenwerte gibt es auch den Ordner `current` nicht. Schaltest du etwas wieder ein, kommen die Datenpunkte mit dem nächsten Abruf zurück. Vorhandene Datenpunkte von Wetterwarnungen, Luftdruck / Taupunkt und Schnee bleiben erhalten, werden aber nicht mehr aktualisiert.
+
 ### Experteneinstellungen
 
 Ein paar selten gebrauchte Einstellungen erscheinen nur, wenn im Admin der **Expertenmodus** eingeschaltet ist: der Mindestabstand zwischen zwei Abrufen (Standard 5 Stunden), die Wartezeit auf eine Antwort (20 Sekunden), Wiederholungen nach einem Fehler (1) und die Notreserve (5 Abrufe). Normalerweise brauchst du sie nicht.
@@ -123,11 +125,11 @@ Die Abrufe dieses Monats werden knapp, deshalb pausieren weniger wichtige Abrufe
 **`info.requests_month` weicht von meinem Meteonomiqs-Konto ab.**
 Der Adapter zählt seine Abrufe selbst. Dein Meteonomiqs-Konto hat immer recht.
 
-**Der Ordner `current` bleibt leer.**
-Er braucht Stundenwerte. Im Reiter *Daten* die *Stundenwerte* einschalten.
+**Der Ordner `current` fehlt.**
+Er braucht Stundenwerte. Im Reiter *Daten* die *Stundenwerte* und die *Aktuelle Stunde* einschalten.
 
 **Der Admin wird langsam.**
-Stundenwerte erzeugen viele Datenpunkte. Im Reiter *Daten* auf einen Tag reduzieren oder ausschalten.
+Stundenwerte erzeugen viele Datenpunkte. Im Reiter *Daten* auf einen Tag reduzieren oder ausschalten. Der Adapter löscht dann die nicht mehr benötigten Datenpunkte.
 
 Weitere Fragen: [ioBroker-Forum](https://forum.iobroker.net/topic/85314) oder [GitHub-Issues](https://github.com/Schimi1983/ioBroker.meteonomiqs/issues).
 

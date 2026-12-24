@@ -24,6 +24,7 @@ import {
     cloudsPercent,
     coerceValue,
     dayKey,
+    disabledGroupPaths,
     extractValue,
     formatDate,
     getDayName,
@@ -100,6 +101,13 @@ class WetterComAdapter extends utils.Adapter {
         this.validateSchedule(times);
 
         await this.ensureInfoStates();
+        // Here and not only after a fetch, because the startup fetch may be
+        // skipped by the cooldown. Before the first subscription and timer, so
+        // it never runs at the same time as a fetch.
+        await this.cleanupDisabledGroups();
+        if (this.unloaded) {
+            return;
+        }
         this.subscribeStates('info.force_update');
         this.subscribeStates('info.reset_counter');
         // `ensured` remembers which objects exist so they are not looked up
@@ -138,7 +146,7 @@ class WetterComAdapter extends utils.Adapter {
         if (this.currentEnabled) {
             this.timers.push(scheduleHourly(this, 1, () => void this.updateCurrent('hourly')));
         } else if (this.config.enableCurrent) {
-            this.log.info('The folder "current" is not updated: it needs hourly values for at least one day (instance settings, tab "Data").');
+            this.log.info('The folder "current" is switched off: it needs hourly values for at least one day (instance settings, tab "Data").');
         }
 
         const skipped = await this.fetchForecast('startup');
@@ -922,7 +930,8 @@ class WetterComAdapter extends utils.Adapter {
                         continue;
                     }
                     const validId = `${hourlyPath}.${hourText}.valid`;
-                    if (this.ensured.has(validId)) {
+                    // `ensured` is empty after a restart, the state may exist nevertheless.
+                    if (this.ensured.has(validId) || (await this.getObjectAsync(validId))) {
                         buffer.push(this.writeState(validId, false));
                     }
                 }
@@ -965,6 +974,7 @@ class WetterComAdapter extends utils.Adapter {
 
         await this.cleanupObsoleteDays(maxDays);
         await this.cleanupLegacySpaceFields(maxDays);
+        await this.cleanupDisabledGroups();
         await this.updateCurrent('after fetch');
         return maxDays;
     }
@@ -976,13 +986,52 @@ class WetterComAdapter extends utils.Adapter {
             if (!existing) {
                 continue;
             }
-            await this.delObjectAsync(path, { recursive: true });
-            for (const cached of Array.from(this.ensured)) {
-                if (cached === path || cached.startsWith(`${path}.`)) {
-                    this.ensured.delete(cached);
-                }
-            }
+            await this.removeTree(path);
             this.log.debug(`Removed obsolete day folder: ${path}`);
+        }
+    }
+
+    /**
+     * Removes the data points of groups that are switched off in the settings.
+     * Nothing writes them any more, so they would show their last values forever.
+     *
+     * A failure must neither stop the adapter nor spoil a successful fetch: what
+     * is left is removed by the next run.
+     */
+    private async cleanupDisabledGroups(): Promise<void> {
+        const removed: string[] = [];
+        try {
+            const prefix = `${this.namespace}.`;
+            const { rows } = await this.getObjectListAsync({ startkey: prefix, endkey: `${prefix}\u9999` });
+            const ids = rows.map((row) => row.id.slice(prefix.length));
+            for (const path of disabledGroupPaths(ids, this.config)) {
+                if (this.unloaded) {
+                    break;
+                }
+                await this.removeTree(path);
+                removed.push(path);
+            }
+        } catch (e) {
+            if (!this.unloaded) {
+                this.log.warn(`Data points of switched-off groups could not be removed: ${e instanceof Error ? e.message : String(e)}`);
+            }
+        }
+        if (removed.length > 0) {
+            this.log.info(`Removed the data points of groups that are switched off in the settings (tab "Data"): ${removed.join(', ')}`);
+        }
+    }
+
+    /**
+     * Deletes an object with everything below it and forgets that it existed.
+     *
+     * @param path Object id relative to the adapter namespace.
+     */
+    private async removeTree(path: string): Promise<void> {
+        await this.delObjectAsync(path, { recursive: true });
+        for (const cached of Array.from(this.ensured)) {
+            if (cached === path || cached.startsWith(`${path}.`)) {
+                this.ensured.delete(cached);
+            }
         }
     }
 

@@ -1,5 +1,25 @@
 import assert from 'node:assert/strict';
-import { beaufort, budgetAllows, cloudsPercent, dayLength, extractValue, formatDate, iconUrl, isoTime, localParts, parseApiDate, remainingCalls, round, scheduleOffsetMinutes, shiftMinutes, smallestGapHours, timeToMinutes } from './helpers';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+    beaufort,
+    budgetAllows,
+    cloudsPercent,
+    dayLength,
+    disabledGroupPaths,
+    extractValue,
+    formatDate,
+    iconUrl,
+    isoTime,
+    localParts,
+    parseApiDate,
+    remainingCalls,
+    round,
+    scheduleOffsetMinutes,
+    shiftMinutes,
+    smallestGapHours,
+    timeToMinutes,
+} from './helpers';
 
 const ICONS = 'https://cs3.wettercomassets.com/wcomv5/images/icons/weather';
 
@@ -289,6 +309,85 @@ describe('helpers', () => {
         it('falls back to every other day instead of stopping completely', () => {
             assert.equal(budgetAllows(95, limit, 1, new Date(2026, 7, 7, 12)).allowed, false, 'odd day');
             assert.equal(budgetAllows(95, limit, 1, new Date(2026, 7, 8, 12)).allowed, true, 'even day');
+        });
+    });
+
+    describe('disabledGroupPaths()', () => {
+        const defaults = JSON.parse(readFileSync(join(__dirname, '../../io-package.json'), 'utf8')).native as ioBroker.AdapterConfig;
+
+        // Object tree of an instance that once had every group switched on for all days.
+        const tree = (days: number): string[] => {
+            const ids = ['info', 'info.connection', 'info.location', 'forecast_json', 'hourly_json', 'current', 'current.temp', 'current.sunrise'];
+            for (let day = 0; day < days; day++) {
+                ids.push(`day_${day}`, `day_${day}.temp_max`, `day_${day}.warn_active`);
+                ids.push(`day_${day}.astro`, `day_${day}.astro.sunrise`);
+                ids.push(`day_${day}.spaces`, `day_${day}.spaces.night`, `day_${day}.spaces.night.temp_max`);
+                ids.push(`day_${day}.hourly`, `day_${day}.hourly.00`, `day_${day}.hourly.00.valid`);
+            }
+            return ids;
+        };
+
+        it('deletes nothing while all groups are on', () => {
+            assert.deepEqual(disabledGroupPaths(tree(2), defaults), []);
+            assert.deepEqual(disabledGroupPaths(tree(14), { ...defaults, hourlyDays: 14 }), []);
+        });
+
+        it('deletes nothing when an option is missing in the settings', () => {
+            assert.deepEqual(disabledGroupPaths(tree(14), {}), []);
+            const empty = { hourlyDays: undefined, enableHourly: undefined, enableSpaces: null, enableAstro: undefined, enableCurrent: null, enableJson: undefined };
+            assert.deepEqual(disabledGroupPaths(tree(14), empty as any), []);
+            for (const hourlyDays of [null, '', ' ', 'two', NaN]) {
+                assert.deepEqual(disabledGroupPaths(tree(14), { ...defaults, hourlyDays } as any), [], `hourlyDays ${String(hourlyDays)}`);
+            }
+        });
+
+        it('takes only an explicit false as switched off', () => {
+            for (const value of [true, 'false', 0, 1, '']) {
+                const config = { enableHourly: value, enableSpaces: value, enableAstro: value, enableCurrent: value, enableJson: value };
+                assert.deepEqual(disabledGroupPaths(tree(2), config as any), [], `value ${JSON.stringify(value)}`);
+            }
+        });
+
+        it('deletes the hourly values of the days that are no longer covered', () => {
+            assert.deepEqual(disabledGroupPaths(tree(4), { ...defaults, hourlyDays: 2 }), ['day_2.hourly', 'day_3.hourly']);
+            assert.deepEqual(disabledGroupPaths(tree(3), { ...defaults, hourlyDays: '1' } as any), ['day_1.hourly', 'day_2.hourly'], 'number stored as text');
+        });
+
+        it('rounds the hourly days like the code that writes them', () => {
+            assert.deepEqual(disabledGroupPaths(tree(4), { ...defaults, hourlyDays: 2.5 }), ['day_3.hourly']);
+            assert.deepEqual(disabledGroupPaths(tree(4), { ...defaults, hourlyDays: 2.4 }), ['day_2.hourly', 'day_3.hourly']);
+        });
+
+        it('compares the day as a number', () => {
+            const paths = disabledGroupPaths(tree(14), { ...defaults, hourlyDays: 9 });
+            assert.deepEqual(paths, ['day_9.hourly', 'day_10.hourly', 'day_11.hourly', 'day_12.hourly', 'day_13.hourly']);
+        });
+
+        it('deletes "current" together with the hourly values it is copied from', () => {
+            assert.deepEqual(disabledGroupPaths(tree(2), { ...defaults, enableHourly: false }), ['current', 'day_0.hourly', 'day_1.hourly']);
+            assert.deepEqual(disabledGroupPaths(tree(1), { ...defaults, hourlyDays: 0 }), ['current', 'day_0.hourly']);
+            assert.deepEqual(disabledGroupPaths(tree(2), { ...defaults, enableCurrent: false }), ['current']);
+        });
+
+        it('deletes only the group that was switched off', () => {
+            assert.deepEqual(disabledGroupPaths(tree(2), { ...defaults, enableSpaces: false }), ['day_0.spaces', 'day_1.spaces']);
+            assert.deepEqual(disabledGroupPaths(tree(2), { ...defaults, enableAstro: false }), ['day_0.astro', 'day_1.astro']);
+            assert.deepEqual(disabledGroupPaths(tree(2), { ...defaults, enableJson: false }), ['forecast_json', 'hourly_json']);
+        });
+
+        it('leaves daily values, info and foreign ids alone when everything is off', () => {
+            const off = { enableHourly: false, enableSpaces: false, enableAstro: false, enableCurrent: false, enableJson: false, enableWarnings: false, enableExtended: false, enableSnow: false };
+            const others = ['day_0.hourly_note', 'day_x.hourly', 'my_day_0.hourly', 'currently', 'current_note', 'info.current', 'forecast_json.copy', 'astro', 'spaces.night'];
+            assert.deepEqual(disabledGroupPaths([...tree(1), ...others], off), ['current', 'day_0.astro', 'day_0.hourly', 'day_0.spaces', 'forecast_json', 'hourly_json']);
+        });
+
+        it('finds what an interrupted deletion left behind', () => {
+            assert.deepEqual(disabledGroupPaths(['day_1.hourly.23.temp', 'current.wind_bft'], { ...defaults, enableHourly: false }), ['current', 'day_1.hourly']);
+        });
+
+        it('returns nothing when there is nothing left to delete', () => {
+            assert.deepEqual(disabledGroupPaths([], { ...defaults, enableHourly: false }), []);
+            assert.deepEqual(disabledGroupPaths(['info.status', 'day_0', 'day_0.temp_max'], { ...defaults, enableHourly: false }), []);
         });
     });
 });
